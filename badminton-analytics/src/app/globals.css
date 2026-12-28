@@ -37,6 +37,8 @@ body {
   background:
     radial-gradient(circle at top left, rgba(215, 164, 65, 0.16), transparent 28%),
     linear-gradient(180deg, #f7f3ea 0%, var(--paper) 40%, #e8efe8 100%);
+  background-color: #e8efe8;
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-outfit), sans-serif;
 }

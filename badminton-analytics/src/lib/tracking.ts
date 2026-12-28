@@ -77,6 +77,8 @@ export function dedupe(detections: Detection[]): Detection[] {
 export class PlayerTracker {
   private tracks = new Map<PlayerId, Track>();
   private lastHomeNear: boolean | null = null;
+  /** How long each spot on the court has been occupied without movement. */
+  private occupancy: { p: Point; since: number; seen: number }[] = [];
 
   constructor(private format: MatchFormat) {}
 
@@ -90,6 +92,12 @@ export class PlayerTracker {
     this.lastHomeNear = homeNear;
 
     const candidates = dedupe(detections).filter((d) => onCourt(d.court));
+    this.occupancy = this.occupancy.filter((o) => t - o.seen < 3);
+    for (const d of candidates) {
+      const spot = this.occupancy.find((o) => dist(o.p, d.court) < 0.45);
+      if (spot) spot.seen = t;
+      else this.occupancy.push({ p: d.court, since: t, seen: t });
+    }
     const result: TrackedPlayer[] = [];
     for (const near of [true, false]) {
       const ids = playersFor(this.format).filter((id) => isNear(id, homeNear) === near);
@@ -111,7 +119,10 @@ export class PlayerTracker {
     const track = this.tracks.get(id);
     // Spectators and officials usually stand off the court.
     const outside = Math.max(0, -d.court.x, d.court.x - COURT_WIDTH, -d.court.y, d.court.y - COURT_LENGTH) * 2;
-    return outside + this.matchCost(t, track, d, index);
+    // People who stand still for a long time are usually officials or spectators.
+    const spot = this.occupancy.find((o) => dist(o.p, d.court) < 0.45);
+    const still = spot ? Math.min(4, Math.max(0, t - spot.since - 6) * 0.5) : 0;
+    return outside + still + this.matchCost(t, track, d, index);
   }
 
   private matchCost(t: number, track: Track | undefined, d: Detection, index: number): number {
