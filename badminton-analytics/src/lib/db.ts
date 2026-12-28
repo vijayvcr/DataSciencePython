@@ -9,11 +9,6 @@ const cache = globalThis as unknown as {
   dbLocal?: Promise<PGlite>;
 };
 
-export type QueryFn = <T = Record<string, unknown>>(
-  text: string,
-  params?: unknown[],
-) => Promise<T[]>;
-
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
@@ -32,31 +27,6 @@ export async function sql<T = Record<string, unknown>>(
     throw error;
   });
   return (await (await cache.dbLocal).query<T>(text, params)).rows;
-}
-
-export async function withTransaction<T>(fn: (query: QueryFn) => Promise<T>): Promise<T> {
-  if (databaseUrl !== "") {
-    cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    const client = await cache.dbPool.connect();
-    try {
-      await client.query("begin");
-      const query: QueryFn = async (text, params = []) =>
-        (await client.query(text, params)).rows as never;
-      const result = await fn(query);
-      await client.query("commit");
-      return result;
-    } catch (error) {
-      await client.query("rollback");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-  const db = await (cache.dbLocal ??= startLocal());
-  return db.transaction(async (tx) => {
-    const query: QueryFn = async (text, params = []) => (await tx.query(text, params)).rows as never;
-    return fn(query);
-  });
 }
 
 async function startLocal(): Promise<PGlite> {

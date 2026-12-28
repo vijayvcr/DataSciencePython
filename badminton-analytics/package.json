@@ -3,18 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-vision.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-vision.mjs",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --import tsx --test src/lib/*.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "next": "16.5.3",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "recharts": "^3.11.3"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
@@ -26,6 +29,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }
