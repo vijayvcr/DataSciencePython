@@ -14,7 +14,7 @@ const fraunces = Fraunces({
 
 export const metadata: Metadata = {
   title: "Shuttlewise",
-  description: "Log badminton matches and read the patterns in your game.",
+  description: "Record badminton matches, score them live, and get video-based analytics for singles and doubles.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

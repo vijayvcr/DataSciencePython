@@ -4,6 +4,7 @@
 
 - [PressedCloset](pressedcloset/README.md) — digital wardrobe PWA with catalog photos, outfit matching, and try-on.
 - [Family Habit Tracker](habit-tracker/README.md) — shared habit tracker.
+- [Shuttlewise](badminton-analytics/README.md) — badminton match recording, live scoring and video analysis.
 - This repo contains a curated list of Python tutorials for Data Science, NLP and Machine Learning.
 
 - [**Curated list of R tutorials for Data Science, NLP and Machine Learning**](https://github.com/ujjwalkarn/DataScienceR).
