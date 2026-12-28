@@ -1,0 +1,17 @@
+{
+  "name": "PressedCloset",
+  "short_name": "PressedCloset",
+  "description": "Digital wardrobe with AI-ironed catalog photos, outfit matching, and virtual try-on.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f3ee",
+  "theme_color": "#2f5d50",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
