@@ -5,7 +5,7 @@ Badminton match analytics: log singles and doubles, score a live match, and revi
 ## Run locally
 
 ```bash
-cd badminton-analytics
+cd apps/badminton-analytics
 npm install
 npm run dev
 ```

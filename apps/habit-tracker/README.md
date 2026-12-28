@@ -60,7 +60,7 @@ In Supabase: **Authentication → Providers → Email** → turn off **Confirm e
 ## Local development
 
 ```bash
-cd habit-tracker
+cd apps/habit-tracker
 cp .env.example .env.local   # add your Supabase keys for cloud mode
 npm install
 npm run dev

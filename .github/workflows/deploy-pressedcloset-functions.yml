@@ -20,7 +20,7 @@ jobs:
         with:
           version: 3.8.0
       - name: Deploy ai function
-        working-directory: pressedcloset
+        working-directory: apps/pressedcloset
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           PROJECT_REF: ${{ inputs.project_ref }}
