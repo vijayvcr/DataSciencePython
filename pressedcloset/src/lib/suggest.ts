@@ -2,6 +2,7 @@ import { matchOutfits } from '../scoring'
 import type { ScoreItem } from '../scoring/types'
 import type { Item, Occasion, OutfitSuggestion, Season, WeatherSnapshot } from '../types'
 import { uid } from './ids'
+import { callAi } from './supabase'
 import { mockOutfitRank, suggestionCacheKey, validateRankedIds } from './providers'
 
 function toScoreItem(item: Item): ScoreItem {
@@ -45,9 +46,13 @@ export async function suggestOutfits(options: {
   freshnessDays: number
   anchorItemId?: string
   date?: string
+  style?: string
+  useCloud?: boolean
+  cache?: Record<string, OutfitSuggestion[]>
+  flush?: () => Promise<void>
   feedback: { suggestion_id: string; action: string }[]
   previous: OutfitSuggestion[]
-}): Promise<{ suggestions: OutfitSuggestion[]; gaps: string[]; cacheKey: string; source: 'rules' | 'llm' }> {
+}): Promise<{ suggestions: OutfitSuggestion[]; gaps: string[]; cacheKey: string; source: OutfitSuggestion['source']; cost: number }> {
   const cacheKey = suggestionCacheKey({
     occasion: options.occasion,
     season: options.season,
@@ -56,6 +61,9 @@ export async function suggestOutfits(options: {
     freshness: options.freshnessDays,
     anchor: options.anchorItemId ?? '',
     date: options.date ?? '',
+    style: options.style ?? '',
+    feedback: options.feedback.length,
+    provider: options.useCloud ? 'cloud' : 'mock',
     items: options.items.map((item) => `${item.id}:${item.status}`).join(','),
   })
   const rules = matchOutfits(options.items.map(toScoreItem), options.wears, {
@@ -68,39 +76,48 @@ export async function suggestOutfits(options: {
     anchorItemId: options.anchorItemId,
     preferenceWeights: preferenceWeights(options.feedback, options.previous),
   })
-  const allowed = new Set(options.items.map((item) => item.id))
-  let source: 'rules' | 'llm' = 'rules'
+  const cached = options.cache?.[cacheKey]
+  if (cached?.length) return { suggestions: cached, gaps: rules.gaps, cacheKey, source: cached[0].source, cost: 0 }
+  const allowed = new Set(rules.outfits.flatMap((outfit) => outfit.item_ids))
+  let source: OutfitSuggestion['source'] = 'rules'
+  let cost = 0
   let ranked = rules.outfits.slice(0, 5).map((outfit, index) => ({
-    outfit_name: `${options.occasion} look ${index + 1}`,
+    outfit_name: `${options.occasion.charAt(0).toUpperCase()}${options.occasion.slice(1)} look ${index + 1}`,
     item_ids: outfit.item_ids,
     reason: outfit.reason,
-    occasion: options.occasion,
     confidence: outfit.score / 100,
     score: outfit.score,
   }))
-  try {
-    const llm = await mockOutfitRank.rank({
-      outfits: rules.outfits,
-      items: options.items,
-      occasion: options.occasion,
-    })
-    const valid = validateRankedIds(llm, allowed)
-    if (valid.length) {
-      source = 'llm'
-      ranked = valid.slice(0, 5).map((entry, index) => {
-        const match = entry as { outfit_name: string; item_ids: string[]; reason: string; occasion: string; confidence: number }
-        return {
-          outfit_name: match.outfit_name,
-          item_ids: match.item_ids,
-          reason: match.reason,
+  if (rules.outfits.length) {
+    try {
+      let llm: { outfit_name: string; item_ids: string[]; reason: string; confidence: number }[] = []
+      let next: OutfitSuggestion['source'] = 'mock'
+      if (options.useCloud) {
+        await options.flush?.()
+        const result = await callAi<{ provider: string; outfits?: typeof llm; cost_usd?: number }>('rank', {
+          outfits: rules.outfits.map(({ item_ids, score }) => ({ item_ids, score })),
           occasion: options.occasion,
-          confidence: match.confidence,
-          score: rules.outfits.find((outfit) => outfit.item_ids.join() === match.item_ids.join())?.score ?? 70 - index,
+          weather: `${options.weather.summary}, ${Math.round(options.weather.temperature_c)}°C${options.weather.precipitation_mm >= 0.5 ? ', rain' : ''}, ${options.season}`,
+          style: options.style ?? '',
+        }, AbortSignal.timeout(8000))
+        if (result.outfits) {
+          llm = result.outfits
+          next = 'llm'
+          cost = result.cost_usd ?? 0
         }
-      })
+      }
+      if (next === 'mock') llm = await mockOutfitRank.rank({ outfits: rules.outfits, items: options.items, occasion: options.occasion })
+      const valid = validateRankedIds(llm, allowed)
+      if (valid.length) {
+        source = next
+        ranked = valid.slice(0, 5).map((entry, index) => ({
+          ...entry,
+          score: rules.outfits.find((outfit) => outfit.item_ids.join() === entry.item_ids.join())?.score ?? 70 - index,
+        }))
+      }
+    } catch {
+      source = 'rules'
     }
-  } catch {
-    source = 'rules'
   }
   const suggestions: OutfitSuggestion[] = ranked.map((entry) => ({
     id: uid('sug'),
@@ -115,5 +132,5 @@ export async function suggestOutfits(options: {
     source,
     created_at: new Date().toISOString(),
   }))
-  return { suggestions, gaps: rules.gaps, cacheKey, source }
+  return { suggestions, gaps: rules.gaps, cacheKey, source, cost }
 }

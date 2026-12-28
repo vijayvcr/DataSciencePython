@@ -1,30 +1,33 @@
 import { useState } from 'react'
 import { compressImage, readFileList } from '../lib/image'
 import { uid } from '../lib/ids'
-import { mockImageEdit, mockTagging } from '../lib/providers'
+import { processItem, runPool } from '../lib/pipeline'
 import { useStore } from '../state/Store'
 import type { Item } from '../types'
 
 export function AddPage({ onQueued }: { onQueued: (id: string) => void }) {
-  const { state, upsertLocalItem, recordUsage } = useStore()
+  const { state, upsertLocalItem, recordUsage, patchItem, flush, aiProvider } = useStore()
+  const [batch, setBatch] = useState<string[]>([])
+  const batchItems = state.items.filter((item) => batch.includes(item.id))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length || !state.user) return
     setBusy(true)
-    setError('')
+    setError(files.length > 20 ? 'Only the first 20 photos were added.' : '')
+    const drafts: Item[] = []
     try {
-      const chosen = readFileList(files, 20)
-      for (const file of chosen) {
-        if (!recordUsage('iron', 'mock') || !recordUsage('tag', 'mock')) {
-          setError('Hourly AI limit reached. Try again later.')
-          break
+      for (const file of readFileList(files, 20)) {
+        let original: string
+        try {
+          original = await compressImage(file)
+        } catch {
+          setError(`${file.name} could not be read. Try a JPEG or PNG.`)
+          continue
         }
-        const original = await compressImage(file)
-        const id = uid('item')
         const draft: Item = {
-          id,
+          id: uid('item'),
           user_id: state.user.id,
           name: file.name.replace(/\.[^.]+$/, ''),
           category: 'top',
@@ -57,36 +60,16 @@ export function AddPage({ onQueued }: { onQueued: (id: string) => void }) {
           created_at: new Date().toISOString(),
         }
         upsertLocalItem(draft)
-        onQueued(id)
-        void processItem(draft)
+        drafts.push(draft)
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
       setBusy(false)
     }
-  }
-
-  async function processItem(draft: Item) {
-    upsertLocalItem({ ...draft, processing_status: 'processing' })
-    try {
-      const processed = await mockImageEdit.iron(draft.original_image_url, 'iron')
-      const tags = await mockTagging.tag(processed, draft.name)
-      upsertLocalItem({
-        ...draft,
-        ...tags,
-        material: tags.fabric,
-        processed_image_url: processed,
-        processing_status: 'done',
-        processing_error: null,
-      })
-    } catch (err) {
-      upsertLocalItem({
-        ...draft,
-        processing_status: 'failed',
-        processing_error: err instanceof Error ? err.message : 'Processing failed',
-      })
-    }
+    if (!drafts.length) return
+    setBatch(drafts.map((draft) => draft.id))
+    if (drafts.length === 1) onQueued(drafts[0].id)
+    const host = { useCloud: aiProvider !== 'mock', flush, patchItem, recordUsage }
+    void runPool(drafts, 2, (draft) => processItem(host, draft, { retag: true }))
   }
 
   return (
@@ -99,14 +82,21 @@ export function AddPage({ onQueued }: { onQueued: (id: string) => void }) {
       </div>
       <label className="btn btn-primary w-full">
         Take photo
-        <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => void handleFiles(event.target.files)} />
+        <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { void handleFiles(event.target.files); event.target.value = '' }} />
       </label>
       <label className="btn w-full">
         Choose from gallery
-        <input className="sr-only" type="file" accept="image/*" multiple onChange={(event) => void handleFiles(event.target.files)} />
+        <input className="sr-only" type="file" accept="image/*" multiple onChange={(event) => { void handleFiles(event.target.files); event.target.value = '' }} />
       </label>
       {busy ? <p>Preparing photos…</p> : null}
       {error ? <p className="text-[var(--warn)]">{error}</p> : null}
+      {batchItems.map((item) => (
+        <button key={item.id} className="card flex w-full items-center gap-3 p-3 text-left" onClick={() => onQueued(item.id)}>
+          <img src={item.processed_image_url ?? item.original_image_url} alt="" className="h-14 w-14 rounded-xl object-cover" />
+          <span className="flex-1 truncate">{item.name}</span>
+          <span className="chip">{item.processing_status}</span>
+        </button>
+      ))}
       <p className="text-sm muted">AI-ironed image is a visual preview; the actual garment is unchanged.</p>
     </div>
   )

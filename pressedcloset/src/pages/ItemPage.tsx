@@ -12,12 +12,12 @@ const IRON_ICON: Record<Item['iron_temp'], string> = {
 }
 
 export function ItemPage({ id, onBack, onTryOn, onProcess }: { id: string; onBack: () => void; onTryOn: (itemIds: string[]) => void; onProcess: (id: string) => void }) {
-  const { state, upsertLocalItem, logWear, logIron, removeItem } = useStore()
+  const { state, patchItem, logWear, logIron, removeItem } = useStore()
   const item = state.items.find((entry) => entry.id === id)
   if (!item) return <p>Item not found.</p>
 
   function update(patch: Partial<Item>) {
-    upsertLocalItem({ ...item!, ...patch })
+    patchItem(id, patch)
   }
 
   return (
@@ -35,7 +35,7 @@ export function ItemPage({ id, onBack, onTryOn, onProcess }: { id: string; onBac
         <button className="btn" onClick={() => logWear([item.id])}>Wear today</button>
         <button className="btn" onClick={() => logIron(item.id)}>Log iron</button>
         <button className="btn" onClick={() => update({ favorite: !item.favorite })}>{item.favorite ? 'Unfavorite' : 'Favorite'}</button>
-        {item.processing_status !== 'done' ? <button className="btn" onClick={() => onProcess(item.id)}>Open processing</button> : null}
+        <button className="btn" onClick={() => onProcess(item.id)}>Iron preview</button>
       </div>
       <div className="card grid gap-3 p-4">
         <label className="text-sm">Name<input className="field mt-1" value={item.name} onChange={(event) => update({ name: event.target.value })} /></label>
@@ -76,7 +76,7 @@ export function ItemPage({ id, onBack, onTryOn, onProcess }: { id: string; onBac
         <p className="text-sm muted">Worn {wearCount(item.id, state.wearLogs)} times · cost per wear {costPerWear(item, state.wearLogs)?.toFixed(2) ?? '—'}</p>
         <p className="text-sm muted">Iron logs: {state.ironLogs.filter((log) => log.item_id === item.id).length}</p>
       </div>
-      <button className="btn btn-danger" onClick={() => { removeItem(item.id); onBack() }}>Delete item</button>
+      <button className="btn btn-danger" onClick={() => { if (confirm('Delete this item?')) { removeItem(item.id); onBack() } }}>Delete item</button>
     </div>
   )
 }

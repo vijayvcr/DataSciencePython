@@ -1,4 +1,4 @@
-import type { Item, OutfitSuggestion, TagResult, TryOnMode } from '../types'
+import type { Item, TagResult, TryOnMode } from '../types'
 import { dominantColors, mockIronImage } from './image'
 import { hashIds } from './ids'
 
@@ -152,6 +152,7 @@ async function composeLook(
 function load(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
+    if (src.startsWith('http')) image.crossOrigin = 'anonymous'
     image.onload = () => resolve(image)
     image.onerror = () => reject(new Error('Image failed'))
     image.src = src
@@ -174,11 +175,6 @@ export function tryOnCacheKey(photoId: string, itemIds: string[]): string {
   return `${photoId}:${hashIds(itemIds)}`
 }
 
-export function validateRankedIds(
-  ranked: { item_ids: string[] }[],
-  allowed: Set<string>,
-): { item_ids: string[] }[] {
+export function validateRankedIds<T extends { item_ids: string[] }>(ranked: T[], allowed: Set<string>): T[] {
   return ranked.filter((entry) => entry.item_ids.length > 0 && entry.item_ids.every((id) => allowed.has(id)))
 }
-
-export type { OutfitSuggestion }
