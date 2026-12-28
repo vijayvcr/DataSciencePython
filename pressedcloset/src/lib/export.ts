@@ -16,7 +16,11 @@ export function wardrobeCsv(items: Item[], wears: WearLog[]): string {
     item.colors.join('|'),
     item.season.join('|'),
   ])
-  return [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(',')).join('\n')
+  return [header, ...rows].map((row) => row.map((cell) => {
+    const value = String(cell)
+    const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+    return `"${safe.replaceAll('"', '""')}"`
+  }).join(',')).join('\n')
 }
 
 export function downloadText(filename: string, text: string, type: string): void {
@@ -29,8 +33,10 @@ export function downloadText(filename: string, text: string, type: string): void
   URL.revokeObjectURL(url)
 }
 
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+
 export function printWardrobePdf(items: Item[], outfits: Outfit[]): void {
-  const popup = window.open('', '_blank', 'noopener,noreferrer,width=800,height=900')
+  const popup = window.open('', '_blank', 'width=800,height=900')
   if (!popup) return
   popup.document.write(`<!doctype html><html><head><title>PressedCloset export</title>
     <style>body{font-family:Georgia,serif;padding:24px;color:#1c1917} h1{margin-bottom:8px} li{margin:4px 0}</style>
@@ -38,9 +44,9 @@ export function printWardrobePdf(items: Item[], outfits: Outfit[]): void {
     <h1>PressedCloset wardrobe</h1>
     <p>${items.length} items · ${outfits.length} saved outfits</p>
     <h2>Items</h2>
-    <ul>${items.map((item) => `<li>${item.name} — ${item.category}, ${item.status}</li>`).join('')}</ul>
+    <ul>${items.map((item) => `<li>${escapeHtml(item.name)} — ${escapeHtml(item.category)}, ${escapeHtml(item.status)}</li>`).join('')}</ul>
     <h2>Outfits</h2>
-    <ul>${outfits.map((outfit) => `<li>${outfit.name} (${outfit.occasion})</li>`).join('')}</ul>
+    <ul>${outfits.map((outfit) => `<li>${escapeHtml(outfit.name)} (${escapeHtml(outfit.occasion)})</li>`).join('')}</ul>
     </body></html>`)
   popup.document.close()
   popup.focus()

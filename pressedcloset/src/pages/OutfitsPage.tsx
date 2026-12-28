@@ -7,7 +7,7 @@ import { suggestOutfits } from '../lib/suggest'
 import { fallbackWeather, fetchWeather, manualWeather, seasonFromDate } from '../lib/weather'
 import { canSuggest } from '../scoring'
 import { useStore } from '../state/Store'
-import { OCCASIONS, type Occasion, type OutfitSuggestion } from '../types'
+import { OCCASIONS, SEASONS, type Occasion, type OutfitSuggestion, type Season } from '../types'
 
 export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId?: string) => void }) {
   const store = useStore()
@@ -22,7 +22,9 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
   const [gaps, setGaps] = useState<string[]>([])
   const [planned, setPlanned] = useState(state.outfits.filter((outfit) => outfit.planned_date))
   const [dislike, setDislike] = useState('')
-  const season = seasonFromDate()
+  const [season, setSeason] = useState<Season>(seasonFromDate())
+  const [style, setStyle] = useState('')
+  const [date, setDate] = useState('')
   const weather = state.settings.last_weather ?? fallbackWeather()
   const scoreItems = state.items.map((item) => ({
     id: item.id,
@@ -58,38 +60,58 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
 
   async function runSuggest() {
     if (!state.user) return
-    const snapshot = manualWeather(temp, rain ? 2 : 0, rain ? 'Rain' : 'Manual')
+    const snapshot = weather.temperature_c === temp && (weather.precipitation_mm >= 0.5) === rain
+      ? weather
+      : manualWeather(temp, rain ? 2 : 0, rain ? 'Rain' : 'Manual')
     store.updateSettings({ last_weather: snapshot })
-    if (!store.recordUsage('outfit', 'mock')) return
+    const useCloud = store.aiProvider !== 'mock'
+    if (!useCloud && !store.recordUsage('outfit', 'mock')) {
+      setFlash('Hourly demo limit reached.')
+      return
+    }
     setBusy(true)
-    const result = await suggestOutfits({
-      userId: state.user.id,
-      items: state.items,
-      wears: state.wearLogs,
-      occasion,
-      season,
-      weather: snapshot,
-      includeNeedsIroning: state.settings.include_needs_ironing,
-      freshnessDays: state.settings.freshness_days,
-      anchorItemId: anchor || undefined,
-      feedback: state.feedback,
-      previous: state.suggestions,
-    })
-    const cached = state.suggestionCache[result.cacheKey]
-    store.setSuggestions(cached ?? result.suggestions, result.cacheKey)
-    setGaps(result.gaps)
-    setIndex(0)
-    setBusy(false)
+    setFlash('')
+    try {
+      const history = [...state.suggestions, ...(state.history ?? []), ...Object.values(state.suggestionCache).flat()]
+      const result = await suggestOutfits({
+        userId: state.user.id,
+        items: state.items,
+        wears: state.wearLogs,
+        occasion,
+        season,
+        weather: snapshot,
+        includeNeedsIroning: state.settings.include_needs_ironing,
+        freshnessDays: state.settings.freshness_days,
+        anchorItemId: anchor || undefined,
+        date: date || undefined,
+        style: style || undefined,
+        feedback: state.feedback,
+        previous: history,
+        useCloud,
+        cache: state.suggestionCache,
+        flush: store.flush,
+      })
+      store.setSuggestions(result.suggestions, result.source === 'rules' ? undefined : result.cacheKey)
+      if (result.cost) store.recordUsage('outfit', store.aiProvider, result.cost)
+      if (useCloud && result.source === 'rules') setFlash('AI ranking was unavailable, so these looks use the built-in rules.')
+      if (!result.suggestions.length) setFlash('No outfits fit these settings. Try another season, temperature, or anchor item.')
+      setGaps(result.gaps)
+      setIndex(0)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function swapItem(suggestion: OutfitSuggestion) {
     const currentIds = new Set(suggestion.item_ids)
     const first = state.items.find((item) => item.id === suggestion.item_ids[0])
     if (!first) return
-    const replacement = state.items.find((item) => item.category === first.category && !currentIds.has(item.id) && item.status === 'clean')
+    const sameKind = state.items.filter((item) => item.category === first.category && (item.id === first.id || (!currentIds.has(item.id) && item.status === 'clean')))
+    const replacement = sameKind[(sameKind.findIndex((item) => item.id === first.id) + 1) % sameKind.length]
+    if (replacement?.id === first.id) { setFlash('No other clean item of that kind to swap in.'); return }
     if (!replacement) return
     const nextIds = suggestion.item_ids.map((id) => (id === first.id ? replacement.id : id))
-    store.setSuggestions(state.suggestions.map((entry) => (entry.id === suggestion.id ? { ...entry, item_ids: nextIds, reason: `${entry.reason} Swapped in ${replacement.name}.` } : entry)))
+    store.updateSuggestion({ ...suggestion, item_ids: nextIds, reason: `Customized look with ${replacement.name}.` })
   }
 
   if (!ready) {
@@ -115,6 +137,17 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
           <input type="checkbox" checked={state.settings.include_needs_ironing} onChange={(event) => store.updateSettings({ include_needs_ironing: event.target.checked })} />
           Include items that need ironing
         </label>
+        <label className="block text-sm">Season
+          <select className="field mt-1" value={season} onChange={(event) => setSeason(event.target.value as Season)}>
+            {SEASONS.map((entry) => <option key={entry}>{entry}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm">Style preference
+          <input className="field mt-1" maxLength={120} placeholder="e.g. minimal, bold colors" value={style} onChange={(event) => setStyle(event.target.value)} />
+        </label>
+        <label className="block text-sm">Date (optional)
+          <input className="field mt-1" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        </label>
         <label className="block text-sm">Anchor item
           <select className="field mt-1" value={anchor} onChange={(event) => setAnchor(event.target.value)}>
             <option value="">None</option>
@@ -124,9 +157,10 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
         <button className="btn btn-primary w-full" onClick={() => void runSuggest()} disabled={busy}>{busy ? 'Matching…' : 'Suggest outfits'}</button>
       </div>
 
+      {flash ? <p className="text-sm" role="status">{flash}</p> : null}
       {current ? (
         <article className="card space-y-3 p-4">
-          <p className="text-sm muted">Look {index + 1} of {state.suggestions.length} · score {Math.round(current.score)} · {current.source === 'llm' ? 'demo ranking' : 'rules'}</p>
+          <p className="text-sm muted">Look {index + 1} of {state.suggestions.length} · score {Math.round(current.score)} · {current.source === 'llm' ? 'AI ranking' : current.source === 'mock' ? 'demo ranking' : 'rules'}</p>
           <h2 className="text-2xl">{current.name}</h2>
           <OutfitCollage items={currentItems as typeof state.items} />
           <p>{current.reason}</p>
@@ -141,7 +175,7 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
               store.addFeedback(current.id, 'saved')
               setFlash('Outfit saved.')
             }}>Save</button>
-            <button className="btn" onClick={() => { store.logWear(current.item_ids); store.addFeedback(current.id, 'worn') }}>Wear today</button>
+            <button className="btn" onClick={() => { store.logWear(current.item_ids); store.addFeedback(current.id, 'worn'); setFlash('Logged for today.') }}>Wear today</button>
             <button className="btn" onClick={() => swapItem(current)}>Swap item</button>
             <button className="btn btn-primary" onClick={() => onTryOn(current.item_ids)}>Try on</button>
             <button className="btn" onClick={() => void navigator.share?.({ title: current.name, text: current.reason }).catch(() => undefined)}>Share</button>
@@ -150,7 +184,6 @@ export function OutfitsPage({ onTryOn }: { onTryOn: (itemIds: string[], outfitId
             <input className="field mt-1" value={dislike} onChange={(event) => setDislike(event.target.value)} />
           </label>
           <button className="btn btn-danger" onClick={() => { store.addFeedback(current.id, 'disliked', dislike); setDislike(''); setFlash('Feedback saved.') }}>Dislike</button>
-          {flash ? <p className="text-sm">{flash}</p> : null}
         </article>
       ) : null}
 

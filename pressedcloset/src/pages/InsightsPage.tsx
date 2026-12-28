@@ -2,7 +2,7 @@ import { countBy, costPerWear, unwornInDays, wearCount } from '../lib/insights'
 import { useStore } from '../state/Store'
 
 export function InsightsPage() {
-  const { state } = useStore()
+  const { state, aiProvider } = useStore()
   const unworn = unwornInDays(state.items, state.wearLogs, 90)
   const categories = countBy(state.items.map((item) => item.category))
   const colors = countBy(state.items.flatMap((item) => item.colors))
@@ -38,7 +38,7 @@ export function InsightsPage() {
       </section>
       <section className="card p-4">
         <h2 className="font-medium">Provider cost</h2>
-        <p className="muted text-sm">Demo providers are $0. Tracked estimate: ${spend.toFixed(2)}</p>
+        <p className="muted text-sm">{aiProvider === 'openai' ? 'OpenAI.' : 'Demo providers are $0.'} Recent estimated spend: ${Number(spend).toFixed(2)}</p>
       </section>
     </div>
   )

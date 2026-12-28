@@ -47,12 +47,14 @@ export interface Item {
 
 export interface WearLog {
   id: string
+  user_id?: string
   item_id: string
   date: string
 }
 
 export interface IronLog {
   id: string
+  user_id?: string
   item_id: string
   date: string
 }
@@ -77,12 +79,13 @@ export interface OutfitSuggestion {
   occasion: Occasion
   weather_json: WeatherSnapshot | null
   confidence: number
-  source: 'rules' | 'llm'
+  source: 'rules' | 'llm' | 'mock'
   created_at: string
 }
 
 export interface OutfitFeedback {
   id: string
+  user_id?: string
   suggestion_id: string
   action: FeedbackAction
   reason: string
@@ -115,6 +118,7 @@ export interface TryOnResult {
   cache_key: string
   layer_progress: string[]
   error: string | null
+  reported?: boolean
   created_at: string
 }
 
@@ -129,7 +133,8 @@ export interface WeatherSnapshot {
 
 export interface UsageEvent {
   id: string
-  kind: 'iron' | 'tag' | 'outfit' | 'tryon'
+  user_id?: string
+  kind: 'iron' | 'tag' | 'outfit' | 'tryon' | 'body'
   provider: string
   estimated_cost_usd: number
   created_at: string
@@ -170,6 +175,7 @@ export interface WardrobeState {
   usage: UsageEvent[]
   settings: AppSettings
   suggestionCache: Record<string, OutfitSuggestion[]>
+  history?: OutfitSuggestion[]
 }
 
 export interface TagResult {

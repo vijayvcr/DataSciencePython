@@ -1,4 +1,4 @@
-const CACHE = 'pressedcloset-v1'
+const CACHE = 'pressedcloset-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -16,14 +16,19 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request
-  if (request.method !== 'GET') return
+  const url = new URL(request.url)
+  // Only the app shell is cached. Supabase requests and signed photos always go to the network.
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return
+  if (request.mode === 'navigate' && url.search) return
   event.respondWith(
     fetch(request)
       .then((response) => {
-        const copy = response.clone()
-        caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
+        if (response.ok && response.type === 'basic') {
+          const copy = response.clone()
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
+        }
         return response
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html'))),
+      .catch(async () => (await caches.match(request)) || (request.mode === 'navigate' && (await caches.match('./index.html'))) || Response.error()),
   )
 })

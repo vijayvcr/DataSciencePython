@@ -34,7 +34,7 @@ function parseHash(): { tab: string; id?: string; items?: string[]; outfit?: str
 }
 
 function Shell() {
-  const { ready, state } = useStore()
+  const { ready, state, syncError } = useStore()
   const [route, setRoute] = useState(parseHash)
 
   useEffect(() => {
@@ -70,7 +70,10 @@ function Shell() {
 
   return (
     <div className="app-shell">
-      <div className="mx-auto max-w-md px-4 pt-5">{content}</div>
+      <div className="mx-auto max-w-md px-4 pt-5">
+        {syncError ? <p className="mb-3 text-sm text-[var(--warn)]" role="alert">{syncError}</p> : null}
+        {content}
+      </div>
       <nav className="fixed inset-x-0 bottom-0 border-t border-[var(--line)] bg-[var(--card)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <ul className="mx-auto grid max-w-md grid-cols-6">
           {TABS.map((tab) => (

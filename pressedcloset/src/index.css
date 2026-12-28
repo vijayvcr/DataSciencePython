@@ -108,3 +108,5 @@ button, input, select, textarea {
   padding: 0.2rem 0.65rem;
   font-size: 0.8rem;
 }
+
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
