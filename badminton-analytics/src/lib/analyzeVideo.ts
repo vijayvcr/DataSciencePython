@@ -2,7 +2,7 @@ import { analyzeFrames, endLookup } from "./analysis";
 import { detectHits } from "./audio";
 import type { Analysis, MatchSetup, PointEvent } from "./model";
 import type { FrameSample } from "./tracking";
-import { FrameAnalyzer, loadModels } from "./vision";
+import { VisionSession, preloadVision } from "./visionClient";
 
 export type Progress = { stage: string; fraction: number };
 
@@ -86,19 +86,19 @@ export async function analyzeVideo(
   signal?: AbortSignal,
 ): Promise<Analysis> {
   onProgress({ stage: "Loading player detection", fraction: 0 });
-  const models = await loadModels();
+  await preloadVision();
   onProgress({ stage: "Listening for racket hits", fraction: 0.02 });
   const audio = await audioHits(blob);
   const { video, url, duration } = await loadVideo(blob);
   try {
-    const analyzer = new FrameAnalyzer(models, setup.corners, setup.format, video.videoWidth / video.videoHeight);
+    const analyzer = await VisionSession.start(setup.corners, setup.format, video.videoWidth / video.videoHeight);
     const homeNearAt = endLookup(setup, points);
     const frames: FrameSample[] = [];
     const players = setup.format === "doubles" ? 4 : 2;
-    let interval = Math.max(0.33, duration / 1800);
+    let interval = Math.max(0.4, duration / 1500);
     const started = performance.now();
-    // Aim to finish within about three minutes on this device.
-    const budgetMs = 180_000;
+    // Aim to finish in about half the recording's length, capped at three minutes.
+    const budgetMs = Math.min(180_000, Math.max(20_000, duration * 500));
     let hitIndex = 0;
 
     // Step through the recording by playing it and pausing on each sample.
@@ -113,15 +113,16 @@ export async function analyzeVideo(
         video.pause();
         const t = video.currentTime;
         while (hitIndex < audio.hits.length && audio.hits[hitIndex] < t - interval) hitIndex += 1;
-        const nearHit = audio.hasAudio ? hitIndex < audio.hits.length && audio.hits[hitIndex] <= t + interval : frames.length % 2 === 0;
-        frames.push(analyzer.analyze(video, t, homeNearAt(t), nearHit ? players : 0));
-        if (frames.length === 8) {
+        const nearHit = audio.hasAudio
+          ? hitIndex < audio.hits.length && audio.hits[hitIndex] <= t + interval / 2 && frames.length % 2 === 0
+          : frames.length % 2 === 0;
+        frames.push(await analyzer.analyze(video, t, homeNearAt(t), nearHit ? players : 0));
+        if (frames.length % 6 === 0) {
           const perFrame = (performance.now() - started) / frames.length;
           interval = Math.max(interval, Math.min(2, (duration * perFrame) / budgetMs));
         }
         next = t + interval;
         onProgress({ stage: "Tracking players and shots", fraction: 0.05 + 0.9 * (t / duration) });
-        await new Promise((r) => setTimeout(r, 0));
         await video.play().catch(() => undefined);
       } else {
         await new Promise((r) => setTimeout(r, 5));

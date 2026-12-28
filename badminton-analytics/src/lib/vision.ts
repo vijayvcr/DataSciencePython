@@ -16,6 +16,8 @@ export function loadModels(): Promise<Models> {
       if (typeof args[0] === "string" && /^(INFO|W\d{4}|I\d{4})/.test(args[0])) return;
       logError(...args);
     };
+    const inWorker = typeof document === "undefined";
+    if (inWorker) (self as unknown as { import: (u: string) => Promise<unknown> }).import = (u) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ u);
     const fileset = await FilesetResolver.forVisionTasks("/vision");
     const detector = await ObjectDetector.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: "/models/person-detector.tflite", delegate: "CPU" },
@@ -44,10 +46,11 @@ export function loadModels(): Promise<Models> {
   return modelsPromise;
 }
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
+type Surface = OffscreenCanvas;
+type Ctx = OffscreenCanvasRenderingContext2D;
+
+function canvas(w: number, h: number): [Surface, Ctx] {
+  const c = new OffscreenCanvas(w, h);
   return [c, c.getContext("2d", { willReadFrequently: true })!];
 }
 
@@ -84,11 +87,11 @@ export class FrameAnalyzer {
   private toCourtH: Homography;
   private toImageH: Homography;
   private aspect: number;
-  private frame: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
-  private crop: HTMLCanvasElement;
-  private cropCtx: CanvasRenderingContext2D;
-  private small: CanvasRenderingContext2D;
+  private frame: Surface;
+  private ctx: Ctx;
+  private crop: Surface;
+  private cropCtx: Ctx;
+  private small: Ctx;
   private prevGray: Uint8Array | null = null;
   private prev2Gray: Uint8Array | null = null;
   private regions: Box[];
@@ -137,7 +140,7 @@ export class FrameAnalyzer {
     const W = this.frame.width;
     const H = this.frame.height;
     const full = region.w === 1 && region.h === 1;
-    let source: HTMLCanvasElement = this.frame;
+    let source: Surface = this.frame;
     if (!full) {
       this.cropCtx.drawImage(this.frame, region.x * W, region.y * H, region.w * W, region.h * H, 0, 0, 320, 320);
       source = this.crop;
@@ -229,7 +232,7 @@ export class FrameAnalyzer {
     return landmarks ? poseFeatures(landmarks, 1) : undefined;
   }
 
-  analyze(video: HTMLVideoElement, t: number, homeNear: boolean, poseBudget: number): FrameSample {
+  analyze(video: CanvasImageSource, t: number, homeNear: boolean, poseBudget: number): FrameSample {
     this.ctx.drawImage(video, 0, 0, this.frame.width, this.frame.height);
     const { motion, shuttle } = this.motion();
     const detections: Detection[] = [];

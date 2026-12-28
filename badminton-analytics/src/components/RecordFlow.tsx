@@ -13,7 +13,7 @@ import { teamName, type Analysis, type MatchSetup, type PointEvent, type Recordi
 import { playersFor, replayScore, type MatchFormat, type PlayerId, type Rules, type Side } from "@/lib/scoring";
 import type { FrameSample } from "@/lib/tracking";
 import { deleteVideo, getVideo, moveVideo, putChunk } from "@/lib/videoStore";
-import { FrameAnalyzer, loadModels } from "@/lib/vision";
+import { VisionSession, preloadVision } from "@/lib/visionClient";
 
 type Stage = "setup" | "calibrate" | "live" | "analyzing" | "failed";
 
@@ -128,7 +128,7 @@ export function RecordFlow() {
   async function prepare() {
     setError("");
     setBusy(true);
-    void loadModels().catch(() => undefined);
+    void preloadVision().catch(() => undefined);
     try {
       if (source === "camera") {
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -175,8 +175,15 @@ export function RecordFlow() {
 
   const undo = useCallback(() => {
     pendingAutoRef.current = null;
+    detectorRef.current?.reset(now());
     updatePoints(pointsRef.current.slice(0, -1));
-  }, [updatePoints]);
+  }, [now, updatePoints]);
+
+  useEffect(() => {
+    if (stage !== "live") return;
+    const timer = setInterval(() => setElapsed(now()), 500);
+    return () => clearInterval(timer);
+  }, [stage, now]);
 
   useEffect(() => {
     if (stage !== "live") return;
@@ -251,20 +258,13 @@ export function RecordFlow() {
         return video.play();
       });
     }
-    let analyzer: FrameAnalyzer;
+    let analyzer: VisionSession;
     try {
-      const models = await loadModels();
+      analyzer = await VisionSession.start(corners, format, video.videoWidth / video.videoHeight || aspect);
       if (!runningRef.current) return;
-      analyzer = new FrameAnalyzer(models, corners, format, video.videoWidth / video.videoHeight || aspect);
       setVisionStatus("");
     } catch {
       setVisionStatus("Player detection is unavailable. You can still score manually.");
-      const tick = () => {
-        if (!runningRef.current) return;
-        setElapsed(now());
-        loopRef.current = setTimeout(tick, 500);
-      };
-      tick();
       return;
     }
     const detector = new LiveRallyDetector(analyzer.toCourt);
@@ -275,24 +275,28 @@ export function RecordFlow() {
     let fileHits: number[] = [];
     if (source === "upload" && file) void audioHits(file).then((a) => (fileHits = a.hits));
 
-    const tick = () => {
+    const tick = async () => {
       if (!runningRef.current) return;
       const t = now();
-      setElapsed(t);
       while (fileHits.length && fileHits[0] <= t) detector.addHit(fileHits.shift()!);
       if (video.readyState >= 2 && !(source === "upload" && video.paused)) {
         const state = replayScore(setup, pointsRef.current.map((p) => p.winner));
         const lastHit = detector.hits[detector.hits.length - 1];
         const wantPose = lastHit !== undefined && t - lastHit < 5 ? t - lastHit < 0.8 : detector.frames.length % 3 === 0;
-        const sample = analyzer.analyze(video, t, state.homeNear, wantPose ? (format === "doubles" ? 4 : 2) : 0);
+        const sample = await analyzer.analyze(video, t, state.homeNear, wantPose ? (format === "doubles" ? 4 : 2) : 0).catch(() => null);
+        if (!runningRef.current) return;
+        if (!sample) {
+          loopRef.current = setTimeout(() => void tick(), 500);
+          return;
+        }
         setFrame(sample);
         const rally = detector.push(sample, state.homeNear);
         setInRally(detector.inRally);
         if (rally) onRally(rally, detector);
       }
-      loopRef.current = setTimeout(tick, 250);
+      loopRef.current = setTimeout(() => void tick(), 150);
     };
-    tick();
+    void tick();
   }
 
   async function finish() {

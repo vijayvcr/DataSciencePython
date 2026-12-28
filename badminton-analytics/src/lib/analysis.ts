@@ -124,6 +124,25 @@ export function classifyShot(pose: PoseFeatures | undefined, own: Point): ShotKi
   return "drive";
 }
 
+function poseAround(frames: FrameSample[], i: number, id: PlayerId, t: number): { now: PoseFeatures; before?: PoseFeatures } | null {
+  let found = -1;
+  let now: PoseFeatures | undefined;
+  for (let k = Math.max(0, i - 3); k <= Math.min(frames.length - 1, i + 3); k += 1) {
+    const pose = frames[k].players.find((p) => p.player === id)?.pose;
+    if (!pose || Math.abs(frames[k].t - t) > 1.5) continue;
+    if (found < 0 || Math.abs(frames[k].t - t) < Math.abs(frames[found].t - t)) {
+      found = k;
+      now = pose;
+    }
+  }
+  if (!now) return null;
+  for (let k = found - 1; k >= Math.max(0, found - 3); k -= 1) {
+    const before = frames[k].players.find((p) => p.player === id)?.pose;
+    if (before && frames[found].t - frames[k].t < 2.5) return { now, before };
+  }
+  return { now };
+}
+
 /** Picks the player most likely to have hit the shuttle at time t. */
 export function attributeHit(
   frames: FrameSample[],
@@ -136,19 +155,22 @@ export function attributeHit(
   if (!frame || Math.abs(frame.t - t) > 1.5) return { t: round(t), player: null, kind: null, x: null, y: null };
   const before = frames[Math.max(0, i - 1)];
   let best: TrackedPlayer | null = null;
+  let bestPose: PoseFeatures | undefined;
   let bestScore = -Infinity;
   for (const player of frame.players) {
     const prev = before.players.find((p) => p.player === player.player);
+    const pose = poseAround(frames, i, player.player, t);
     let score = 0;
-    if (prev && player.pose && prev.pose) score += wristMotion(prev.pose, player.pose) * 2;
+    if (pose?.before) score += wristMotion(pose.before, pose.now) * 2;
     if (prev && frame.t > before.t) {
       score += Math.min(6, Math.hypot(player.court.x - prev.court.x, player.court.y - prev.court.y) / (frame.t - before.t)) * 0.3;
     }
-    if (player.pose && player.pose.wristAboveHead > 0) score += 0.5;
+    if (pose && pose.now.wristAboveHead > 0) score += 0.5;
     if (previous) score += sideOf(previous) === sideOf(player.player) ? -1.5 : 1.5;
     if (score > bestScore) {
       bestScore = score;
       best = player;
+      bestPose = pose?.now;
     }
   }
   if (!best) return { t: round(t), player: null, kind: null, x: null, y: null };
@@ -156,7 +178,7 @@ export function attributeHit(
   return {
     t: round(t),
     player: best.player,
-    kind: classifyShot(best.pose, own),
+    kind: classifyShot(bestPose, own),
     x: round(own.x),
     y: round(own.y),
   };
@@ -165,13 +187,15 @@ export function attributeHit(
 /** Finds swing peaks from pose when there is no usable audio. */
 export function swingHits(frames: FrameSample[], start: number, end: number): number[] {
   const hits: number[] = [];
-  for (let i = 1; i < frames.length; i += 1) {
-    const frame = frames[i];
+  const lastPose = new Map<PlayerId, { t: number; pose: PoseFeatures }>();
+  for (const frame of frames) {
     if (frame.t < start || frame.t > end) continue;
     let peak = 0;
     for (const player of frame.players) {
-      const prev = frames[i - 1].players.find((p) => p.player === player.player);
-      if (player.pose && prev?.pose) peak = Math.max(peak, wristMotion(prev.pose, player.pose));
+      if (!player.pose) continue;
+      const prev = lastPose.get(player.player);
+      if (prev && frame.t - prev.t < 2.5) peak = Math.max(peak, wristMotion(prev.pose, player.pose));
+      lastPose.set(player.player, { t: frame.t, pose: player.pose });
     }
     if (peak > 0.9 && (hits.length === 0 || frame.t - hits[hits.length - 1] > 0.6)) hits.push(frame.t);
   }
