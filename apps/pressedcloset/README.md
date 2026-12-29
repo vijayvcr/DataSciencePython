@@ -21,7 +21,7 @@ Live app: https://pressed-closet.apps.grok.bot
 ## Setup
 
 ```bash
-cd pressedcloset
+cd apps/pressedcloset
 npm install
 npm run dev
 ```
@@ -47,7 +47,7 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_your_key
 2. In Supabase, open **[Edge Functions → Secrets](https://supabase.com/dashboard/project/_/functions/secrets)** and add `OPENAI_API_KEY`.
 3. Deploy the `ai` edge function in one of these ways.
    - **From GitHub (works on a phone):** create a token at [supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens), save it as the repository secret `SUPABASE_ACCESS_TOKEN`, then open **Actions → Deploy PressedCloset Edge Function → Run workflow** and enter your project ID.
-   - **From a terminal** inside `pressedcloset/`:
+   - **From a terminal** inside `apps/pressedcloset/`:
 
 ```bash
 npx supabase@latest login

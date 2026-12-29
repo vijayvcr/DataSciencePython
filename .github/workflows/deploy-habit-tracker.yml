@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
     paths:
-      - 'habit-tracker/**'
+      - 'apps/habit-tracker/**'
       - '.github/workflows/deploy-habit-tracker.yml'
   workflow_dispatch:
 
@@ -25,10 +25,10 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: habit-tracker/package-lock.json
+          cache-dependency-path: apps/habit-tracker/package-lock.json
 
       - name: Install and build
-        working-directory: habit-tracker
+        working-directory: apps/habit-tracker
         env:
           GITHUB_PAGES: 'true'
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -41,6 +41,6 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./habit-tracker/dist
+          publish_dir: ./apps/habit-tracker/dist
           destination_dir: habit-tracker
           commit_message: 'Deploy habit tracker'
